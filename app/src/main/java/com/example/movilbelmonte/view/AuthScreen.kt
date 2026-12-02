@@ -72,7 +72,7 @@ fun AuthScreen(
             Spacer(modifier = Modifier.height(4.dp))
 
             Text(
-                text = if (uiState.modoRegistro) "Crear cuenta nueva" else "Acceso a la plataforma",
+                text = if (uiState.modoRegistro) "Crear cuenta nueva" else "Viajar nunca fué tan fácil",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

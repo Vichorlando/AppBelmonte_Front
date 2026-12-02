@@ -39,6 +39,7 @@ android {
 
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
+    implementation("androidx.compose.runtime:runtime")
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.ui)
@@ -77,5 +78,23 @@ dependencies {
     implementation("androidx.camera:camera-camera2:$cameraVersion")
     implementation("androidx.camera:camera-lifecycle:$cameraVersion")
     implementation("androidx.camera:camera-view:$cameraVersion")
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
     implementation("com.google.zxing:core:3.5.3")
+}
+
+val activarTunelAdb = tasks.register("activarTunelAdb") {
+    outputs.upToDateWhen { false }
+    doLast {
+        runCatching {
+            val adbExe = androidComponents.sdkComponents.adb.get().asFile.absolutePath
+            ProcessBuilder(adbExe, "reverse", "tcp:8080", "tcp:8080")
+                .redirectErrorStream(true)
+                .start()
+                .waitFor()
+        }
+    }
+}
+
+tasks.matching { it.name == "assembleDebug" }.configureEach {
+    dependsOn(activarTunelAdb)
 }

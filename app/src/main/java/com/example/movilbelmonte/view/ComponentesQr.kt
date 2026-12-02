@@ -5,18 +5,23 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -41,28 +46,40 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.mlkit.vision.barcode.BarcodeScanner
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.ZoomSuggestionOptions
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
 import com.google.zxing.BarcodeFormat
-import com.google.zxing.BinaryBitmap
-import com.google.zxing.DecodeHintType
 import com.google.zxing.EncodeHintType
-import com.google.zxing.PlanarYUVLuminanceSource
-import com.google.zxing.RGBLuminanceSource
-import com.google.zxing.common.GlobalHistogramBinarizer
-import com.google.zxing.common.HybridBinarizer
-import com.google.zxing.qrcode.QRCodeReader
 import com.google.zxing.qrcode.QRCodeWriter
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -91,90 +108,76 @@ fun generarBitmapQr(contenido: String, tamanoPx: Int = 640): Bitmap {
     return bitmap
 }
 
-private fun decodificarQrDesdeImageProxy(imageProxy: ImageProxy): String? {
-    val planoY = imageProxy.planes.firstOrNull() ?: return null
-    val buffer = planoY.buffer
-    buffer.rewind()
+@OptIn(ExperimentalGetImage::class)
+private fun analizarFotogramaConMlKit(
+    escaner: BarcodeScanner,
+    imageProxy: ImageProxy,
+    lecturaCompletada: AtomicBoolean,
+    alDetectarQr: (String) -> Unit
+) {
+    if (lecturaCompletada.get()) {
+        imageProxy.close()
+        return
+    }
 
-    val ancho = imageProxy.width
-    val alto = imageProxy.height
-    val rowStride = planoY.rowStride
-    val pixelStride = planoY.pixelStride
-    val datosY = ByteArray(ancho * alto)
+    val mediaImage = imageProxy.image
+    if (mediaImage == null) {
+        imageProxy.close()
+        return
+    }
 
-    if (pixelStride == 1 && rowStride == ancho) {
-        buffer.get(datosY, 0, ancho * alto)
-    } else {
-        val filaTemporal = ByteArray(rowStride)
-        for (fila in 0 until alto) {
-            val posicionFila = fila * rowStride
-            if (posicionFila >= buffer.limit()) break
-            buffer.position(posicionFila)
-            val bytesALeer = minOf(rowStride, buffer.remaining())
-            buffer.get(filaTemporal, 0, bytesALeer)
-            if (pixelStride == 1) {
-                System.arraycopy(filaTemporal, 0, datosY, fila * ancho, ancho)
-            } else {
-                for (col in 0 until ancho) {
-                    val indiceOrigen = col * pixelStride
-                    if (indiceOrigen < bytesALeer) {
-                        datosY[fila * ancho + col] = filaTemporal[indiceOrigen]
-                    }
-                }
+    val imagenEntrada = InputImage.fromMediaImage(
+        mediaImage,
+        imageProxy.imageInfo.rotationDegrees
+    )
+
+    escaner.process(imagenEntrada)
+        .addOnSuccessListener { codigos ->
+            val valorLeido = codigos
+                .firstOrNull { !it.rawValue.isNullOrBlank() }
+                ?.rawValue
+            if (valorLeido != null && lecturaCompletada.compareAndSet(false, true)) {
+                alDetectarQr(valorLeido)
             }
         }
-    }
-
-    val fuente = PlanarYUVLuminanceSource(datosY, ancho, alto, 0, 0, ancho, alto, false)
-    val hints = mapOf(
-        DecodeHintType.TRY_HARDER to true,
-        DecodeHintType.CHARACTER_SET to "UTF-8"
-    )
-    val lector = QRCodeReader()
-
-    return try {
-        lector.decode(BinaryBitmap(HybridBinarizer(fuente)), hints).text
-    } catch (_: Exception) {
-        try {
-            lector.reset()
-            lector.decode(BinaryBitmap(GlobalHistogramBinarizer(fuente)), hints).text
-        } catch (_: Exception) {
-            null
+        .addOnCompleteListener {
+            imageProxy.close()
         }
-    }
 }
 
-private fun decodificarQrDesdeUri(context: Context, uri: Uri): String? {
-    return try {
-        val fuenteImagen = ImageDecoder.createSource(context.contentResolver, uri)
-        val bitmapOriginal = ImageDecoder.decodeBitmap(fuenteImagen) { decoder, info, _ ->
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            val ladoMayor = maxOf(info.size.width, info.size.height)
-            if (ladoMayor > 1200) {
-                decoder.setTargetSampleSize(ladoMayor / 1200 + 1)
+private fun leerQrDeUriConMlKit(
+    context: Context,
+    uri: Uri,
+    alDetectarQr: (String) -> Unit,
+    alFallar: (String) -> Unit
+) {
+    val imagen = try {
+        InputImage.fromFilePath(context, uri)
+    } catch (_: Exception) {
+        alFallar("No se pudo abrir la imagen seleccionada.")
+        return
+    }
+
+    val opciones = BarcodeScannerOptions.Builder()
+        .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+        .build()
+    val escaner = BarcodeScanning.getClient(opciones)
+
+    escaner.process(imagen)
+        .addOnSuccessListener { codigos ->
+            val texto = codigos.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
+            if (texto != null) {
+                alDetectarQr(texto)
+            } else {
+                alFallar("No se detectó ningún código QR válido en la imagen seleccionada.")
             }
         }
-        val ancho = bitmapOriginal.width
-        val alto = bitmapOriginal.height
-        val pixeles = IntArray(ancho * alto)
-        bitmapOriginal.getPixels(pixeles, 0, ancho, 0, 0, ancho, alto)
-
-        val fuente = RGBLuminanceSource(ancho, alto, pixeles)
-        val hints = mapOf(
-            DecodeHintType.TRY_HARDER to true,
-            DecodeHintType.CHARACTER_SET to "UTF-8"
-        )
-        val lector = QRCodeReader()
-
-        try {
-            lector.decode(BinaryBitmap(HybridBinarizer(fuente)), hints).text
-        } catch (_: Exception) {
-            lector.reset()
-            lector.decode(BinaryBitmap(GlobalHistogramBinarizer(fuente)), hints).text
+        .addOnFailureListener {
+            alFallar("Error al analizar el código QR con ML Kit.")
         }
-    } catch (_: Exception) {
-        null
-    }
+        .addOnCompleteListener {
+            escaner.close()
+        }
 }
 
 @Composable
@@ -243,6 +246,117 @@ fun DialogoQrViaje(
 }
 
 @Composable
+private fun RecuadroGuiaQr(
+    modifier: Modifier = Modifier
+) {
+    val colorEsquina = MaterialTheme.colorScheme.primary
+    val colorBordeGuia = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f)
+    val colorMascaraExterior = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.48f)
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val lado = minOf(size.width, size.height) * 0.66f
+        val izq = (size.width - lado) / 2f
+        val arr = (size.height - lado) / 2f
+        val der = izq + lado
+        val aba = arr + lado
+        val radio = 18.dp.toPx()
+
+        val rutaExterior = Path().apply {
+            addRect(Rect(0f, 0f, size.width, size.height))
+        }
+        val rutaVentana = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    rect = Rect(izq, arr, der, aba),
+                    cornerRadius = CornerRadius(radio, radio)
+                )
+            )
+        }
+        val mascaraConHueco = Path.combine(
+            PathOperation.Difference,
+            rutaExterior,
+            rutaVentana
+        )
+
+        drawPath(
+            path = mascaraConHueco,
+            color = colorMascaraExterior
+        )
+
+        drawRoundRect(
+            color = colorBordeGuia,
+            topLeft = Offset(izq, arr),
+            size = Size(lado, lado),
+            cornerRadius = CornerRadius(radio, radio),
+            style = Stroke(width = 1.5.dp.toPx())
+        )
+
+        val largoEsquina = 34.dp.toPx()
+        val grosorEsquina = 5.dp.toPx()
+
+        drawLine(
+            color = colorEsquina,
+            start = Offset(izq, arr + largoEsquina),
+            end = Offset(izq, arr),
+            strokeWidth = grosorEsquina,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = colorEsquina,
+            start = Offset(izq, arr),
+            end = Offset(izq + largoEsquina, arr),
+            strokeWidth = grosorEsquina,
+            cap = StrokeCap.Round
+        )
+
+        drawLine(
+            color = colorEsquina,
+            start = Offset(der - largoEsquina, arr),
+            end = Offset(der, arr),
+            strokeWidth = grosorEsquina,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = colorEsquina,
+            start = Offset(der, arr),
+            end = Offset(der, arr + largoEsquina),
+            strokeWidth = grosorEsquina,
+            cap = StrokeCap.Round
+        )
+
+        drawLine(
+            color = colorEsquina,
+            start = Offset(izq, aba - largoEsquina),
+            end = Offset(izq, aba),
+            strokeWidth = grosorEsquina,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = colorEsquina,
+            start = Offset(izq, aba),
+            end = Offset(izq + largoEsquina, aba),
+            strokeWidth = grosorEsquina,
+            cap = StrokeCap.Round
+        )
+
+        drawLine(
+            color = colorEsquina,
+            start = Offset(der - largoEsquina, aba),
+            end = Offset(der, aba),
+            strokeWidth = grosorEsquina,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = colorEsquina,
+            start = Offset(der, aba - largoEsquina),
+            end = Offset(der, aba),
+            strokeWidth = grosorEsquina,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+@Composable
 fun VisorEscanerQrConductor(
     onQrDetectado: (String) -> Unit,
     onErrorLectura: (String) -> Unit,
@@ -264,22 +378,49 @@ fun VisorEscanerQrConductor(
         )
     }
 
+    var indiceCamaraSeleccionada by remember { mutableIntStateOf(0) }
+    var cantidadCamarasDisponibles by remember { mutableIntStateOf(1) }
+    var cicloSuperficie by remember { mutableIntStateOf(0) }
+
     val lanzadorPermiso = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { concedido ->
         tienePermisoCamara = concedido
     }
 
+    val lecturaCompletada = remember { AtomicBoolean(false) }
+
     val selectorImagenQr = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            val textoQr = decodificarQrDesdeUri(context, uri)
-            if (textoQr != null) {
-                onQrDetectado(textoQr)
-            } else {
-                onErrorLectura("No se detectó ningún código QR válido en la imagen seleccionada.")
+            leerQrDeUriConMlKit(
+                context = context,
+                uri = uri,
+                alDetectarQr = { texto ->
+                    if (lecturaCompletada.compareAndSet(false, true)) {
+                        onQrDetectado(texto)
+                    }
+                },
+                alFallar = onErrorLectura
+            )
+        } else {
+            cicloSuperficie++
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observador = LifecycleEventObserver { _, evento ->
+            if (evento == Lifecycle.Event.ON_RESUME) {
+                tienePermisoCamara = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.CAMERA
+                ) == PackageManager.PERMISSION_GRANTED
             }
+        }
+        lifecycleOwner.lifecycle.addObserver(observador)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observador)
         }
     }
 
@@ -288,8 +429,6 @@ fun VisorEscanerQrConductor(
             lanzadorPermiso.launch(Manifest.permission.CAMERA)
         }
     }
-
-    val lecturaCompletada = remember { AtomicBoolean(false) }
 
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -313,7 +452,7 @@ fun VisorEscanerQrConductor(
                         style = MaterialTheme.typography.titleSmall
                     )
                     Text(
-                        text = "Apunta al código QR del pasajero para iniciar el viaje",
+                        text = "Centra el código QR dentro del recuadro para iniciar el viaje",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -329,77 +468,7 @@ fun VisorEscanerQrConductor(
         }
 
         if (tienePermisoCamara) {
-            val previewView = remember(context) {
-                PreviewView(context).apply {
-                    implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                }
-            }
-
-            DisposableEffect(lifecycleOwner, previewView) {
-                val ejecutorAnalisis = Executors.newSingleThreadExecutor()
-                val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
-
-                cameraProviderFuture.addListener({
-                    val cameraProvider = try {
-                        cameraProviderFuture.get()
-                    } catch (_: Exception) {
-                        null
-                    } ?: return@addListener
-
-                    val vistaPrevia = Preview.Builder().build().also {
-                        it.surfaceProvider = previewView.surfaceProvider
-                    }
-
-                    val analisisImagen = ImageAnalysis.Builder()
-                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                        .build()
-                        .also { analisis ->
-                            analisis.setAnalyzer(ejecutorAnalisis) { imageProxy ->
-                                try {
-                                    if (!lecturaCompletada.get()) {
-                                        val resultado = decodificarQrDesdeImageProxy(imageProxy)
-                                        if (resultado != null && lecturaCompletada.compareAndSet(false, true)) {
-                                            ContextCompat.getMainExecutor(context).execute {
-                                                onQrDetectado(resultado)
-                                            }
-                                        }
-                                    }
-                                } finally {
-                                    imageProxy.close()
-                                }
-                            }
-                        }
-
-                    val selectorCamara = when {
-                        cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) ->
-                            CameraSelector.DEFAULT_BACK_CAMERA
-                        cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) ->
-                            CameraSelector.DEFAULT_FRONT_CAMERA
-                        else -> null
-                    }
-
-                    if (selectorCamara != null) {
-                        try {
-                            cameraProvider.unbindAll()
-                            cameraProvider.bindToLifecycle(
-                                lifecycleOwner,
-                                selectorCamara,
-                                vistaPrevia,
-                                analisisImagen
-                            )
-                        } catch (_: Exception) {
-                        }
-                    }
-                }, ContextCompat.getMainExecutor(context))
-
-                onDispose {
-                    try {
-                        cameraProviderFuture.get().unbindAll()
-                    } catch (_: Exception) {
-                    }
-                    ejecutorAnalisis.shutdown()
-                }
-            }
+            val claveVista = indiceCamaraSeleccionada * 1000 + cicloSuperficie
 
             Box(
                 modifier = Modifier
@@ -408,10 +477,134 @@ fun VisorEscanerQrConductor(
                     .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
-                AndroidView(
-                    factory = { previewView },
+                key(claveVista) {
+                    val previewView = remember {
+                        PreviewView(context).apply {
+                            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                            scaleType = PreviewView.ScaleType.FILL_CENTER
+                        }
+                    }
+
+                    DisposableEffect(lifecycleOwner, previewView) {
+                        val ejecutorAnalisis = Executors.newSingleThreadExecutor()
+                        val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+                        var camaraActiva: Camera? = null
+
+                        val opcionesMlKit = BarcodeScannerOptions.Builder()
+                            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                            .setZoomSuggestionOptions(
+                                ZoomSuggestionOptions.Builder { zoomSugerido ->
+                                    val camara = camaraActiva ?: return@Builder false
+                                    val zoomMaximo =
+                                        camara.cameraInfo.zoomState.value?.maxZoomRatio ?: 1f
+                                    camara.cameraControl.setZoomRatio(
+                                        zoomSugerido.coerceAtMost(zoomMaximo)
+                                    )
+                                    true
+                                }.build()
+                            )
+                            .build()
+
+                        val escanerMlKit = BarcodeScanning.getClient(opcionesMlKit)
+
+                        cameraProviderFuture.addListener({
+                            val cameraProvider = try {
+                                cameraProviderFuture.get()
+                            } catch (_: Exception) {
+                                null
+                            } ?: return@addListener
+
+                            val camaras = cameraProvider.availableCameraInfos
+                            if (camaras.isEmpty()) return@addListener
+                            cantidadCamarasDisponibles = camaras.size
+
+                            val indiceSeguro = indiceCamaraSeleccionada % camaras.size
+                            val infoObjetivo = camaras[indiceSeguro]
+                            val selectorCamara = CameraSelector.Builder()
+                                .addCameraFilter { disponibles ->
+                                    val filtrada = disponibles.filter { it == infoObjetivo }
+                                    filtrada.ifEmpty { disponibles }
+                                }
+                                .build()
+
+                            val vistaPrevia = Preview.Builder().build().also {
+                                it.surfaceProvider = previewView.surfaceProvider
+                            }
+
+                            val selectorResolucion = ResolutionSelector.Builder()
+                                .setResolutionStrategy(
+                                    ResolutionStrategy(
+                                        android.util.Size(1280, 720),
+                                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                                    )
+                                )
+                                .build()
+
+                            val analisisImagen = ImageAnalysis.Builder()
+                                .setResolutionSelector(selectorResolucion)
+                                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                .build()
+                                .also { analisis ->
+                                    analisis.setAnalyzer(ejecutorAnalisis) { imageProxy ->
+                                        analizarFotogramaConMlKit(
+                                            escaner = escanerMlKit,
+                                            imageProxy = imageProxy,
+                                            lecturaCompletada = lecturaCompletada,
+                                            alDetectarQr = { resultado ->
+                                                ContextCompat.getMainExecutor(context).execute {
+                                                    onQrDetectado(resultado)
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+
+                            try {
+                                cameraProvider.unbindAll()
+                                camaraActiva = cameraProvider.bindToLifecycle(
+                                    lifecycleOwner,
+                                    selectorCamara,
+                                    vistaPrevia,
+                                    analisisImagen
+                                )
+                            } catch (_: Exception) {
+                            }
+                        }, ContextCompat.getMainExecutor(context))
+
+                        onDispose {
+                            try {
+                                cameraProviderFuture.get().unbindAll()
+                            } catch (_: Exception) {
+                            }
+                            escanerMlKit.close()
+                            ejecutorAnalisis.shutdown()
+                        }
+                    }
+
+                    AndroidView(
+                        factory = { previewView },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                RecuadroGuiaQr(
                     modifier = Modifier.fillMaxSize()
                 )
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 16.dp)
+                ) {
+                    Text(
+                        text = "Ubica el QR dentro del recuadro",
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
         } else {
             Card(
@@ -445,16 +638,35 @@ fun VisorEscanerQrConductor(
             }
         }
 
-        OutlinedButton(
-            onClick = {
-                selectorImagenQr.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                )
-            },
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("Leer QR desde imagen")
+            if (tienePermisoCamara && cantidadCamarasDisponibles > 1) {
+                val numeroActual = (indiceCamaraSeleccionada % cantidadCamarasDisponibles) + 1
+                OutlinedButton(
+                    onClick = {
+                        indiceCamaraSeleccionada =
+                            (indiceCamaraSeleccionada + 1) % cantidadCamarasDisponibles
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Cambiar cámara ($numeroActual/$cantidadCamarasDisponibles)")
+                }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    selectorImagenQr.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Leer QR desde imagen")
+            }
         }
     }
 }
