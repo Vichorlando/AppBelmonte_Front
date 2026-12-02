@@ -3,6 +3,7 @@ package com.example.movilbelmonte.model
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import com.google.gson.annotations.SerializedName
 
 
 data class LoginRequest(
@@ -162,4 +163,34 @@ data class HistorialResponse(
     val estadoNuevoId: Long,
     val estadoNuevoNombre: String? = null,
     val cambiadoPorId: Long
+)
+
+
+//Estos son para la API de los Mapas
+//@Serialized es para mapear el formato
+data class NominatimAddress(
+    val road: String? = null,
+    @SerializedName("house_number")
+    val houseNumber: String? = null,
+    val suburb: String? = null,
+    @SerializedName("city_district")
+    val cityDistrict: String? = null,
+    val municipality: String? = null,
+    val town: String? = null,
+    val city: String? = null
+)
+
+
+data class NominatimResponse(
+    val name: String? = null,
+    @SerializedName("display_name")
+    val displayName: String? = null,
+    val address: NominatimAddress? = null
+)
+
+data class LugarMapa(
+    val calle: String,
+    val comunaDetectada: String? = null,
+    val latitud: Double,
+    val longitud: Double
 )

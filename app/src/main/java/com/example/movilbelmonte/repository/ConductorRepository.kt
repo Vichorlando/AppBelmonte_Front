@@ -49,6 +49,46 @@ class ConductorRepository(
         }
     }
 
+    suspend fun obtenerDetallePorId(id: Long): ConductorResponse? {
+        return try {
+            val remoto = conductorApi.obtener(id)
+            conductorDao.insertar(
+                Conductor(
+                    id = remoto.id,
+                    numeroLicencia = remoto.numeroLicencia,
+                    disponible = remoto.disponible,
+                    vehiculoId = remoto.vehiculoId
+                )
+            )
+            remoto
+        } catch (e: Exception) {
+            val local = conductorDao.obtenerPorId(id) ?: return null
+            ConductorResponse(
+                id = local.id,
+                numeroLicencia = local.numeroLicencia,
+                disponible = local.disponible,
+                vehiculoId = local.vehiculoId
+            )
+        }
+    }
+
+    suspend fun tienePerfilAprobado(id: Long): Boolean {
+        return try {
+            val remoto = conductorApi.obtener(id)
+            conductorDao.insertar(
+                Conductor(
+                    id = remoto.id,
+                    numeroLicencia = remoto.numeroLicencia,
+                    disponible = remoto.disponible,
+                    vehiculoId = remoto.vehiculoId
+                )
+            )
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     suspend fun crear(usuarioId: Long, solicitud: ConductorRequest): Result<ConductorResponse> {
         return runCatching {
             val creado = conductorApi.crear(usuarioId, solicitud)

@@ -3,25 +3,27 @@ package com.example.movilbelmonte.view
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,12 +37,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import com.example.movilbelmonte.model.ConductorResponse
+import com.example.movilbelmonte.R
 import com.example.movilbelmonte.model.SolicitudResponse
+import com.example.movilbelmonte.model.Usuario
+import com.example.movilbelmonte.model.VehiculoResponse
 import com.example.movilbelmonte.model.ViajeResponse
 import com.example.movilbelmonte.viewmodel.AdminUiState
 import com.example.movilbelmonte.viewmodel.AdminViewModel
+import java.time.Duration
+import java.time.LocalDateTime
 
 @Composable
 fun AdminScreen(
@@ -90,13 +97,21 @@ fun AdminScreen(
                         )
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedIconButton(
                             onClick = { adminViewModel.cargarDatos() },
                             enabled = !uiState.cargando,
-                            shape = RoundedCornerShape(10.dp)
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.size(38.dp)
                         ) {
-                            Text("Actualizar")
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_refresh),
+                                contentDescription = "Actualizar panel",
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
 
                         OutlinedButton(
@@ -113,41 +128,19 @@ fun AdminScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (uiState.pestanaSeleccionada == 0) {
-                    Button(
-                        onClick = { adminViewModel.cambiarPestana(0) },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Despacho")
-                    }
-                } else {
-                    OutlinedButton(
-                        onClick = { adminViewModel.cambiarPestana(0) },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Despacho")
-                    }
-                }
+                BotonSelectorAdmin(
+                    texto = "Viajes en espera",
+                    seleccionado = uiState.pestanaSeleccionada == 0,
+                    onClick = { adminViewModel.cambiarPestana(0) },
+                    modifier = Modifier.weight(1f)
+                )
 
-                if (uiState.pestanaSeleccionada == 1) {
-                    Button(
-                        onClick = { adminViewModel.cambiarPestana(1) },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Flota y Choferes")
-                    }
-                } else {
-                    OutlinedButton(
-                        onClick = { adminViewModel.cambiarPestana(1) },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Flota y Choferes")
-                    }
-                }
+                BotonSelectorAdmin(
+                    texto = "Flota y choferes",
+                    seleccionado = uiState.pestanaSeleccionada == 1,
+                    onClick = { adminViewModel.cambiarPestana(1) },
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             if (uiState.cargando) {
@@ -185,7 +178,7 @@ fun AdminScreen(
             }
 
             if (uiState.pestanaSeleccionada == 0) {
-                VistaDespacho(
+                VistaViajesEnEspera(
                     adminId = adminId,
                     uiState = uiState,
                     adminViewModel = adminViewModel
@@ -201,20 +194,66 @@ fun AdminScreen(
 }
 
 @Composable
-private fun VistaDespacho(
+private fun BotonSelectorAdmin(
+    texto: String,
+    seleccionado: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (seleccionado) {
+        Button(
+            onClick = onClick,
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            modifier = modifier
+        ) {
+            Text(texto, style = MaterialTheme.typography.labelLarge)
+        }
+    } else {
+        OutlinedButton(
+            onClick = onClick,
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            modifier = modifier
+        ) {
+            Text(texto, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@Composable
+private fun VistaViajesEnEspera(
     adminId: Long,
     uiState: AdminUiState,
     adminViewModel: AdminViewModel
 ) {
+    val ahora = LocalDateTime.now()
+
+    val cantidadUrgentes = uiState.solicitudesPendientes.count { solicitud ->
+        val minutos = Duration.between(ahora, LocalDateTime.of(solicitud.fecha, solicitud.hora)).toMinutes()
+        minutos <= 45
+    }
+    val viajesEnCurso = uiState.viajes.count { it.estadoId == 2L }
+
     val opcionesConductores = uiState.conductoresDisponibles.map { conductor ->
-        val patente = conductor.vehiculoPatente ?: "Sin patente"
-        conductor.id to "Conductor #${conductor.id} - $patente"
+        val patenteLimpia = (conductor.vehiculoPatente ?: "Sin patente")
+            .removeSuffix(AdminViewModel.SUFIJO_BAJA)
+        conductor.id to "Conductor #${conductor.id} - $patenteLimpia"
     }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            ResumenOperativoAdmin(
+                urgentes = cantidadUrgentes,
+                enEspera = uiState.solicitudesPendientes.size,
+                enCurso = viajesEnCurso,
+                choferesLibres = uiState.conductoresDisponibles.size
+            )
+        }
+
         if (uiState.viajeHistorialId != null) {
             item {
                 Card(
@@ -270,10 +309,17 @@ private fun VistaDespacho(
         }
 
         item {
-            Text(
-                text = "Solicitudes Pendientes (${uiState.solicitudesPendientes.size})",
-                style = MaterialTheme.typography.titleSmall
-            )
+            Column {
+                Text(
+                    text = "Viajes sin conductor (${uiState.solicitudesPendientes.size})",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    text = "Ordenados desde el más próximo a iniciar",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
         if (uiState.solicitudesPendientes.isEmpty()) {
@@ -284,7 +330,7 @@ private fun VistaDespacho(
                     color = MaterialTheme.colorScheme.surfaceContainerLow
                 ) {
                     Text(
-                        text = "No hay solicitudes pendientes por asignar.",
+                        text = "No hay viajes en espera de conductor.",
                         modifier = Modifier.padding(16.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -293,12 +339,21 @@ private fun VistaDespacho(
             }
         } else {
             items(uiState.solicitudesPendientes, key = { "sol_${it.id}" }) { solicitud ->
-                TarjetaSolicitudPendiente(
+                val minutosRestantes = Duration.between(
+                    ahora,
+                    LocalDateTime.of(solicitud.fecha, solicitud.hora)
+                ).toMinutes()
+
+                TarjetaViajeEnEspera(
                     solicitud = solicitud,
+                    minutosRestantes = minutosRestantes,
                     opcionesConductores = opcionesConductores,
                     habilitado = !uiState.cargando,
                     onAsignar = { conductorId ->
                         adminViewModel.asignarConductor(solicitud.id, conductorId, adminId)
+                    },
+                    onCancelar = {
+                        adminViewModel.cancelarSolicitudEnEspera(solicitud.id)
                     }
                 )
             }
@@ -307,7 +362,7 @@ private fun VistaDespacho(
         item {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Viajes Registrados (${uiState.viajes.size})",
+                text = "Viajes asignados y en seguimiento (${uiState.viajes.size})",
                 style = MaterialTheme.typography.titleSmall
             )
         }
@@ -320,7 +375,7 @@ private fun VistaDespacho(
                     color = MaterialTheme.colorScheme.surfaceContainerLow
                 ) {
                     Text(
-                        text = "No hay viajes registrados.",
+                        text = "No hay viajes asignados todavía.",
                         modifier = Modifier.padding(16.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -346,14 +401,115 @@ private fun VistaDespacho(
 }
 
 @Composable
-private fun TarjetaSolicitudPendiente(
+private fun ResumenOperativoAdmin(
+    urgentes: Int,
+    enEspera: Int,
+    enCurso: Int,
+    choferesLibres: Int
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        CasillaMetrica(
+            titulo = "Urgentes",
+            valor = urgentes.toString(),
+            destacadoAlerta = urgentes > 0,
+            modifier = Modifier.weight(1f)
+        )
+        CasillaMetrica(
+            titulo = "En espera",
+            valor = enEspera.toString(),
+            destacadoAlerta = false,
+            modifier = Modifier.weight(1f)
+        )
+        CasillaMetrica(
+            titulo = "En curso",
+            valor = enCurso.toString(),
+            destacadoAlerta = false,
+            modifier = Modifier.weight(1f)
+        )
+        CasillaMetrica(
+            titulo = "Libres",
+            valor = choferesLibres.toString(),
+            destacadoAlerta = enEspera > 0 && choferesLibres == 0,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun CasillaMetrica(
+    titulo: String,
+    valor: String,
+    destacadoAlerta: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colorFondo = if (destacadoAlerta) {
+        MaterialTheme.colorScheme.errorContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val colorTexto = if (destacadoAlerta) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = colorFondo
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = valor,
+                style = MaterialTheme.typography.titleMedium,
+                color = colorTexto
+            )
+            Text(
+                text = titulo,
+                style = MaterialTheme.typography.labelSmall,
+                color = colorTexto
+            )
+        }
+    }
+}
+
+@Composable
+private fun TarjetaViajeEnEspera(
     solicitud: SolicitudResponse,
+    minutosRestantes: Long,
     opcionesConductores: List<Pair<Long, String>>,
     habilitado: Boolean,
-    onAsignar: (Long) -> Unit
+    onAsignar: (Long) -> Unit,
+    onCancelar: () -> Unit
 ) {
     var conductorElegidoId by remember(opcionesConductores) {
         mutableLongStateOf(opcionesConductores.firstOrNull()?.first ?: 0L)
+    }
+
+    val esUrgente = minutosRestantes <= 45
+    val etiquetaTiempo = when {
+        minutosRestantes < 0 -> "Tiempo cumplido (${-minutosRestantes} min)"
+        minutosRestantes == 0L -> "Inicia ahora"
+        minutosRestantes <= 45 -> "Urgente: en $minutosRestantes min"
+        minutosRestantes < 120 -> "En $minutosRestantes min"
+        else -> "Programado"
+    }
+
+    val fondoEtiqueta = if (esUrgente) {
+        MaterialTheme.colorScheme.errorContainer
+    } else {
+        MaterialTheme.colorScheme.secondaryContainer
+    }
+    val textoEtiqueta = if (esUrgente) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onSecondaryContainer
     }
 
     Card(
@@ -369,9 +525,32 @@ private fun TarjetaSolicitudPendiente(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Solicitud #${solicitud.id}",
+                    style = MaterialTheme.typography.titleSmall
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = fondoEtiqueta
+                ) {
+                    Text(
+                        text = etiquetaTiempo,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = textoEtiqueta
+                    )
+                }
+            }
+
             Text(
-                text = "Solicitud #${solicitud.id}  |  ${solicitud.fecha} ${solicitud.hora}",
-                style = MaterialTheme.typography.titleSmall
+                text = "Horario: ${solicitud.fecha}  |  ${solicitud.hora}",
+                style = MaterialTheme.typography.bodyMedium
             )
 
             Text(
@@ -390,19 +569,33 @@ private fun TarjetaSolicitudPendiente(
             )
 
             SelectorOpcion(
-                titulo = "Conductor",
+                titulo = "Conductor libre",
                 opciones = opcionesConductores,
                 seleccionadaId = conductorElegidoId,
                 onSeleccionar = { conductorElegidoId = it }
             )
 
-            Button(
-                onClick = { onAsignar(conductorElegidoId) },
-                enabled = habilitado && opcionesConductores.isNotEmpty(),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Asignar Conductor")
+                OutlinedButton(
+                    onClick = onCancelar,
+                    enabled = habilitado,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Cancelar")
+                }
+
+                Button(
+                    onClick = { onAsignar(conductorElegidoId) },
+                    enabled = habilitado && opcionesConductores.isNotEmpty(),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Asignar")
+                }
             }
         }
     }
@@ -502,6 +695,207 @@ private fun VistaFlotaYChoferes(
     uiState: AdminUiState,
     adminViewModel: AdminViewModel
 ) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BotonSelectorAdmin(
+                    texto = "Nuevos Conductores (${uiState.nuevosConductores.size})",
+                    seleccionado = uiState.seccionFlotaSeleccionada == 0,
+                    onClick = { adminViewModel.cambiarSeccionFlota(0) },
+                    modifier = Modifier.weight(1f)
+                )
+
+                BotonSelectorAdmin(
+                    texto = "Vehículos (${uiState.vehiculos.size})",
+                    seleccionado = uiState.seccionFlotaSeleccionada == 1,
+                    onClick = { adminViewModel.cambiarSeccionFlota(1) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        if (uiState.seccionFlotaSeleccionada == 0) {
+            SeccionNuevosConductores(
+                uiState = uiState,
+                adminViewModel = adminViewModel
+            )
+        } else {
+            SeccionVehiculos(
+                uiState = uiState,
+                adminViewModel = adminViewModel
+            )
+        }
+    }
+}
+
+@Composable
+private fun SeccionNuevosConductores(
+    uiState: AdminUiState,
+    adminViewModel: AdminViewModel
+) {
+    val vehiculosActivos = uiState.vehiculos.filter {
+        !it.patente.endsWith(AdminViewModel.SUFIJO_BAJA)
+    }
+    val opcionesVehiculos = vehiculosActivos.map {
+        it.id to "${it.patente} (${it.marcaNombre ?: ""} ${it.modeloNombre ?: ""})".trim()
+    }
+
+    if (uiState.nuevosConductores.isEmpty() && !uiState.cargando) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            Text(
+                text = "No hay nuevos conductores pendientes de aprobación.",
+                modifier = Modifier.padding(20.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    } else {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(uiState.nuevosConductores, key = { it.id }) { candidato ->
+                TarjetaCandidatoConductor(
+                    candidato = candidato,
+                    opcionesVehiculos = opcionesVehiculos,
+                    habilitado = !uiState.cargando,
+                    onAceptar = { licencia, vehiculoId ->
+                        adminViewModel.aceptarConductor(candidato.id, licencia, vehiculoId)
+                    },
+                    onRechazar = {
+                        adminViewModel.rechazarConductor(candidato.id)
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TarjetaCandidatoConductor(
+    candidato: Usuario,
+    opcionesVehiculos: List<Pair<Long, String>>,
+    habilitado: Boolean,
+    onAceptar: (String, Long) -> Unit,
+    onRechazar: () -> Unit
+) {
+    var numeroLicencia by remember { mutableStateOf("") }
+    var vehiculoId by remember(opcionesVehiculos) {
+        mutableLongStateOf(opcionesVehiculos.firstOrNull()?.first ?: 0L)
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = candidato.nombre,
+                    style = MaterialTheme.typography.titleSmall
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Text(
+                        text = "Pendiente #${candidato.id}",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+
+            Text(
+                text = "Correo: ${candidato.correo}",
+                style = MaterialTheme.typography.bodySmall
+            )
+
+            if (!candidato.telefono.isNullOrBlank()) {
+                Text(
+                    text = "Teléfono: ${candidato.telefono}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            OutlinedTextField(
+                value = numeroLicencia,
+                onValueChange = { numeroLicencia = it },
+                label = { Text("N° de licencia para habilitar") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            SelectorOpcion(
+                titulo = "Vehículo activo",
+                opciones = opcionesVehiculos,
+                seleccionadaId = vehiculoId,
+                onSeleccionar = { vehiculoId = it }
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onRechazar,
+                    enabled = habilitado,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Rechazar")
+                }
+
+                Button(
+                    onClick = { onAceptar(numeroLicencia, vehiculoId) },
+                    enabled = habilitado && opcionesVehiculos.isNotEmpty(),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Aceptar")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeccionVehiculos(
+    uiState: AdminUiState,
+    adminViewModel: AdminViewModel
+) {
+    var mostrarCatalogoBase by remember { mutableStateOf(false) }
     var nombreMarca by remember { mutableStateOf("") }
     var nombreModelo by remember { mutableStateOf("") }
     var marcaSeleccionadaId by remember(uiState.marcas) {
@@ -514,237 +908,271 @@ private fun VistaFlotaYChoferes(
         mutableLongStateOf(uiState.modelos.firstOrNull()?.id ?: 0L)
     }
 
-    var usuarioConductorId by remember { mutableStateOf("") }
-    var numeroLicencia by remember { mutableStateOf("") }
-    var vehiculoSeleccionadoId by remember(uiState.vehiculos) {
-        mutableLongStateOf(uiState.vehiculos.firstOrNull()?.id ?: 0L)
-    }
-
     val opcionesMarcas = uiState.marcas.map { it.id to it.nombre }
     val opcionesModelos = uiState.modelos.map {
         val prefijo = if (it.marcaNombre.isNullOrBlank()) "" else "${it.marcaNombre} - "
         it.id to "$prefijo${it.nombre}"
     }
-    val opcionesVehiculos = uiState.vehiculos.map {
-        it.id to "${it.patente} (${it.marcaNombre ?: ""} ${it.modeloNombre ?: ""})".trim()
-    }
 
     val formaCampo = RoundedCornerShape(12.dp)
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-            )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
             ) {
-                Text("Registrar Marca", style = MaterialTheme.typography.titleSmall)
-
-                OutlinedTextField(
-                    value = nombreMarca,
-                    onValueChange = { nombreMarca = it },
-                    label = { Text("Nombre de la marca") },
-                    singleLine = true,
-                    shape = formaCampo,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Button(
-                    onClick = {
-                        adminViewModel.crearMarca(nombreMarca)
-                        nombreMarca = ""
-                    },
-                    enabled = !uiState.cargando,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Crear Marca")
-                }
-            }
-        }
-
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-            )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("Registrar Modelo", style = MaterialTheme.typography.titleSmall)
-
-                SelectorOpcion(
-                    titulo = "Marca",
-                    opciones = opcionesMarcas,
-                    seleccionadaId = marcaSeleccionadaId,
-                    onSeleccionar = { marcaSeleccionadaId = it }
-                )
-
-                OutlinedTextField(
-                    value = nombreModelo,
-                    onValueChange = { nombreModelo = it },
-                    label = { Text("Nombre del modelo") },
-                    singleLine = true,
-                    shape = formaCampo,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Button(
-                    onClick = {
-                        adminViewModel.crearModelo(nombreModelo, marcaSeleccionadaId)
-                        nombreModelo = ""
-                    },
-                    enabled = !uiState.cargando && opcionesMarcas.isNotEmpty(),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Crear Modelo")
-                }
-            }
-        }
-
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-            )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("Registrar Vehículo", style = MaterialTheme.typography.titleSmall)
-
-                SelectorOpcion(
-                    titulo = "Modelo",
-                    opciones = opcionesModelos,
-                    seleccionadaId = modeloSeleccionadoId,
-                    onSeleccionar = { modeloSeleccionadoId = it }
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = patenteVehiculo,
-                        onValueChange = { patenteVehiculo = it },
-                        label = { Text("Patente") },
-                        singleLine = true,
-                        shape = formaCampo,
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    OutlinedTextField(
-                        value = anioVehiculo,
-                        onValueChange = { anioVehiculo = it },
-                        label = { Text("Año (opc.)") },
-                        singleLine = true,
-                        shape = formaCampo,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Button(
-                    onClick = {
-                        adminViewModel.crearVehiculo(
-                            patenteVehiculo,
-                            anioVehiculo,
-                            modeloSeleccionadoId
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Registrar nuevo vehículo",
+                            style = MaterialTheme.typography.titleSmall
                         )
-                        patenteVehiculo = ""
-                        anioVehiculo = ""
-                    },
-                    enabled = !uiState.cargando && opcionesModelos.isNotEmpty(),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Crear Vehículo")
+
+                        OutlinedButton(
+                            onClick = { mostrarCatalogoBase = !mostrarCatalogoBase },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = if (mostrarCatalogoBase) "Ocultar marcas" else "Nueva marca/modelo",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+
+                    if (mostrarCatalogoBase) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surface
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = nombreMarca,
+                                    onValueChange = { nombreMarca = it },
+                                    label = { Text("Nueva marca") },
+                                    singleLine = true,
+                                    shape = formaCampo,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                OutlinedButton(
+                                    onClick = {
+                                        adminViewModel.crearMarca(nombreMarca)
+                                        nombreMarca = ""
+                                    },
+                                    enabled = !uiState.cargando,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Guardar Marca")
+                                }
+
+                                SelectorOpcion(
+                                    titulo = "Marca",
+                                    opciones = opcionesMarcas,
+                                    seleccionadaId = marcaSeleccionadaId,
+                                    onSeleccionar = { marcaSeleccionadaId = it }
+                                )
+
+                                OutlinedTextField(
+                                    value = nombreModelo,
+                                    onValueChange = { nombreModelo = it },
+                                    label = { Text("Nuevo modelo") },
+                                    singleLine = true,
+                                    shape = formaCampo,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                OutlinedButton(
+                                    onClick = {
+                                        adminViewModel.crearModelo(nombreModelo, marcaSeleccionadaId)
+                                        nombreModelo = ""
+                                    },
+                                    enabled = !uiState.cargando && opcionesMarcas.isNotEmpty(),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Guardar Modelo")
+                                }
+                            }
+                        }
+                    }
+
+                    SelectorOpcion(
+                        titulo = "Modelo",
+                        opciones = opcionesModelos,
+                        seleccionadaId = modeloSeleccionadoId,
+                        onSeleccionar = { modeloSeleccionadoId = it }
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = patenteVehiculo,
+                            onValueChange = { patenteVehiculo = it },
+                            label = { Text("Patente") },
+                            singleLine = true,
+                            shape = formaCampo,
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        OutlinedTextField(
+                            value = anioVehiculo,
+                            onValueChange = { anioVehiculo = it },
+                            label = { Text("Año (opc.)") },
+                            singleLine = true,
+                            shape = formaCampo,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            adminViewModel.crearVehiculo(
+                                patenteVehiculo,
+                                anioVehiculo,
+                                modeloSeleccionadoId
+                            )
+                            patenteVehiculo = ""
+                            anioVehiculo = ""
+                        },
+                        enabled = !uiState.cargando && opcionesModelos.isNotEmpty(),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Registrar Vehículo")
+                    }
                 }
             }
         }
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        item {
+            Text(
+                text = "Flota registrada (${uiState.vehiculos.size})",
+                style = MaterialTheme.typography.titleSmall
             )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("Habilitar Conductor", style = MaterialTheme.typography.titleSmall)
+        }
 
-                Row(
+        if (uiState.vehiculos.isEmpty() && !uiState.cargando) {
+            item {
+                Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
                 ) {
-                    OutlinedTextField(
-                        value = usuarioConductorId,
-                        onValueChange = { usuarioConductorId = it },
-                        label = { Text("ID Usuario") },
-                        singleLine = true,
-                        shape = formaCampo,
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    OutlinedTextField(
-                        value = numeroLicencia,
-                        onValueChange = { numeroLicencia = it },
-                        label = { Text("N° Licencia") },
-                        singleLine = true,
-                        shape = formaCampo,
-                        modifier = Modifier.weight(1f)
+                    Text(
+                        text = "No hay vehículos registrados.",
+                        modifier = Modifier.padding(16.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-
-                SelectorOpcion(
-                    titulo = "Vehículo",
-                    opciones = opcionesVehiculos,
-                    seleccionadaId = vehiculoSeleccionadoId,
-                    onSeleccionar = { vehiculoSeleccionadoId = it }
+            }
+        } else {
+            items(uiState.vehiculos, key = { it.id }) { vehiculo ->
+                TarjetaVehiculoAdmin(
+                    vehiculo = vehiculo,
+                    habilitado = !uiState.cargando,
+                    onCambiarBaja = { darDeBaja ->
+                        adminViewModel.cambiarEstadoBajaVehiculo(vehiculo, darDeBaja)
+                    }
                 )
+            }
+        }
+    }
+}
 
-                Button(
-                    onClick = {
-                        adminViewModel.habilitarConductor(
-                            usuarioConductorId,
-                            numeroLicencia,
-                            vehiculoSeleccionadoId
-                        )
-                        usuarioConductorId = ""
-                        numeroLicencia = ""
-                    },
-                    enabled = !uiState.cargando && opcionesVehiculos.isNotEmpty(),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Habilitar Conductor")
+@Composable
+private fun TarjetaVehiculoAdmin(
+    vehiculo: VehiculoResponse,
+    habilitado: Boolean,
+    onCambiarBaja: (Boolean) -> Unit
+) {
+    val estaDeBaja = vehiculo.patente.endsWith(AdminViewModel.SUFIJO_BAJA)
+    val patenteVisible = vehiculo.patente.removeSuffix(AdminViewModel.SUFIJO_BAJA).trim()
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = patenteVisible,
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    val detalleModelo = "${vehiculo.marcaNombre ?: ""} ${vehiculo.modeloNombre ?: ""}".trim()
+                    val textoAnio = if (vehiculo.anio != null) " | Año ${vehiculo.anio}" else ""
+                    Text(
+                        text = "$detalleModelo$textoAnio",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (estaDeBaja) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    }
+                ) {
+                    Text(
+                        text = if (estaDeBaja) "De baja" else "Activo",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (estaDeBaja) {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        }
+                    )
+                }
+            }
+
+            OutlinedButton(
+                onClick = { onCambiarBaja(!estaDeBaja) },
+                enabled = habilitado,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (estaDeBaja) "Reactivar vehículo" else "Dar de baja")
             }
         }
     }

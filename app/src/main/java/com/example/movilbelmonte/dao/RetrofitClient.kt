@@ -12,8 +12,8 @@ import java.time.LocalTime
 
 object RetrofitClient {
 
-    // 10.0.2.2 puerto directo del emulador a la IP del Computador
-    private const val BASE_URL = "http://10.0.2.2:8080/"
+    // http://127.0.0.1:8080/ puerto directo del emulador a la IP del Computador
+    private const val BASE_URL = "http://127.0.0.1:8080/"
 
     private val gson = GsonBuilder()
         .registerTypeAdapter(

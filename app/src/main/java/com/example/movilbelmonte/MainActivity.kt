@@ -1,7 +1,9 @@
 package com.example.movilbelmonte
 
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +14,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.movilbelmonte.dao.AppDatabase
 import com.example.movilbelmonte.repository.ComunaRepository
 import com.example.movilbelmonte.repository.ConductorRepository
+import com.example.movilbelmonte.repository.DireccionRepository
 import com.example.movilbelmonte.repository.HistorialEstadoRepository
 import com.example.movilbelmonte.repository.MarcaRepository
 import com.example.movilbelmonte.repository.ModeloVehiculoRepository
@@ -29,12 +32,16 @@ import com.example.movilbelmonte.viewmodel.SolicitanteViewModel
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        )
 
         val db = AppDatabase.getDatabase(applicationContext)
 
         val usuarioRepository = UsuarioRepository(db.usuarioDao())
         val comunaRepository = ComunaRepository(db.comunaDao())
+        val direccionRepository = DireccionRepository(db.direccionDao())
         val solicitudRepository = SolicitudTrasladoRepository(
             solicitudDao = db.solicitudTrasladoDao(),
             pasajeroDao = db.pasajeroDao(),
@@ -55,10 +62,19 @@ class MainActivity : ComponentActivity() {
                 AuthViewModel(usuarioRepository)
             }
             val solicitanteViewModel: SolicitanteViewModel = viewModel {
-                SolicitanteViewModel(solicitudRepository, comunaRepository)
+                SolicitanteViewModel(
+                    solicitudRepository = solicitudRepository,
+                    comunaRepository = comunaRepository,
+                    direccionRepository = direccionRepository,
+                    usuarioRepository = usuarioRepository
+                )
             }
             val conductorViewModel: ConductorViewModel = viewModel {
-                ConductorViewModel(conductorRepository, viajeRepository)
+                ConductorViewModel(
+                    conductorRepository = conductorRepository,
+                    viajeRepository = viajeRepository,
+                    solicitudRepository = solicitudRepository
+                )
             }
             val adminViewModel: AdminViewModel = viewModel {
                 AdminViewModel(
@@ -66,9 +82,11 @@ class MainActivity : ComponentActivity() {
                     viajeRepository = viajeRepository,
                     historialRepository = historialRepository,
                     conductorRepository = conductorRepository,
+                    usuarioRepository = usuarioRepository,
                     marcaRepository = marcaRepository,
                     modeloRepository = modeloRepository,
-                    vehiculoRepository = vehiculoRepository
+                    vehiculoRepository = vehiculoRepository,
+                    adminPrefs = getSharedPreferences("admin_belmonte_prefs", MODE_PRIVATE)
                 )
             }
 

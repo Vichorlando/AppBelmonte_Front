@@ -67,4 +67,15 @@ dependencies {
     // 3. MVVM ViewModel y Navegación para Jetpack Compose
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.navigation:navigation-compose:2.8.5")
+
+
+    // 4 Implementación de osmdroid para desplegar mapas dentro de la APP y funcionalidades.
+    implementation("org.osmdroid:osmdroid-android:6.1.20")
+
+    val cameraVersion = "1.4.1"
+    implementation("androidx.camera:camera-core:$cameraVersion")
+    implementation("androidx.camera:camera-camera2:$cameraVersion")
+    implementation("androidx.camera:camera-lifecycle:$cameraVersion")
+    implementation("androidx.camera:camera-view:$cameraVersion")
+    implementation("com.google.zxing:core:3.5.3")
 }

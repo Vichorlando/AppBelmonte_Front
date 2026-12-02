@@ -1,5 +1,6 @@
 package com.example.movilbelmonte.viewmodel
 
+import android.content.SharedPreferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.movilbelmonte.model.ConductorRequest
@@ -9,6 +10,7 @@ import com.example.movilbelmonte.model.Marca
 import com.example.movilbelmonte.model.ModeloVehiculo
 import com.example.movilbelmonte.model.ModeloVehiculoResponse
 import com.example.movilbelmonte.model.SolicitudResponse
+import com.example.movilbelmonte.model.Usuario
 import com.example.movilbelmonte.model.Vehiculo
 import com.example.movilbelmonte.model.VehiculoResponse
 import com.example.movilbelmonte.model.ViajeResponse
@@ -17,6 +19,7 @@ import com.example.movilbelmonte.repository.HistorialEstadoRepository
 import com.example.movilbelmonte.repository.MarcaRepository
 import com.example.movilbelmonte.repository.ModeloVehiculoRepository
 import com.example.movilbelmonte.repository.SolicitudTrasladoRepository
+import com.example.movilbelmonte.repository.UsuarioRepository
 import com.example.movilbelmonte.repository.VehiculoRepository
 import com.example.movilbelmonte.repository.ViajeRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,8 +30,10 @@ import kotlinx.coroutines.launch
 data class AdminUiState(
     val cargando: Boolean = false,
     val pestanaSeleccionada: Int = 0,
+    val seccionFlotaSeleccionada: Int = 0,
     val solicitudesPendientes: List<SolicitudResponse> = emptyList(),
     val conductoresDisponibles: List<ConductorResponse> = emptyList(),
+    val nuevosConductores: List<Usuario> = emptyList(),
     val viajes: List<ViajeResponse> = emptyList(),
     val viajeHistorialId: Long? = null,
     val historialViaje: List<HistorialResponse> = emptyList(),
@@ -44,9 +49,11 @@ class AdminViewModel(
     private val viajeRepository: ViajeRepository,
     private val historialRepository: HistorialEstadoRepository,
     private val conductorRepository: ConductorRepository,
+    private val usuarioRepository: UsuarioRepository,
     private val marcaRepository: MarcaRepository,
     private val modeloRepository: ModeloVehiculoRepository,
-    private val vehiculoRepository: VehiculoRepository
+    private val vehiculoRepository: VehiculoRepository,
+    private val adminPrefs: SharedPreferences? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AdminUiState())
@@ -68,6 +75,14 @@ class AdminViewModel(
         )
     }
 
+    fun cambiarSeccionFlota(indice: Int) {
+        _uiState.value = _uiState.value.copy(
+            seccionFlotaSeleccionada = indice,
+            mensajeError = null,
+            mensajeExito = null
+        )
+    }
+
     fun cargarDatos() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
@@ -81,6 +96,18 @@ class AdminViewModel(
             val disponibles = conductorRepository.sincronizarDisponibles().getOrNull()
                 ?: _uiState.value.conductoresDisponibles
 
+            val rechazados = obtenerIdsRechazados()
+            val usuariosRolConductor = usuarioRepository.listarConductoresRegistrados()
+            val candidatosPendientes = mutableListOf<Usuario>()
+            for (usuario in usuariosRolConductor) {
+                if (!rechazados.contains(usuario.id)) {
+                    val aprobado = conductorRepository.tienePerfilAprobado(usuario.id)
+                    if (!aprobado) {
+                        candidatosPendientes.add(usuario)
+                    }
+                }
+            }
+
             val resultadoPendientes = solicitudRepository.sincronizarTodas(estadoId = 1L)
             val resultadoViajes = viajeRepository.sincronizarTodos()
 
@@ -88,11 +115,15 @@ class AdminViewModel(
             val listaViajes = resultadoViajes.getOrNull()
 
             if (pendientes != null && listaViajes != null) {
+                val pendientesPorUrgencia = pendientes.sortedWith(
+                    compareBy<SolicitudResponse> { it.fecha }.thenBy { it.hora }
+                )
                 _uiState.value = _uiState.value.copy(
                     cargando = false,
-                    solicitudesPendientes = pendientes.sortedByDescending { it.id },
+                    solicitudesPendientes = pendientesPorUrgencia,
                     viajes = listaViajes.sortedByDescending { it.id },
                     conductoresDisponibles = disponibles,
+                    nuevosConductores = candidatosPendientes,
                     modelos = modelos,
                     vehiculos = vehiculos
                 )
@@ -103,6 +134,7 @@ class AdminViewModel(
                 _uiState.value = _uiState.value.copy(
                     cargando = false,
                     conductoresDisponibles = disponibles,
+                    nuevosConductores = candidatosPendientes,
                     modelos = modelos,
                     vehiculos = vehiculos,
                     mensajeError = error
@@ -142,6 +174,33 @@ class AdminViewModel(
             } else {
                 val error = resultado.exceptionOrNull()?.message
                     ?: "No se pudo asignar el conductor."
+                _uiState.value = _uiState.value.copy(
+                    cargando = false,
+                    mensajeError = error
+                )
+            }
+        }
+    }
+
+    fun cancelarSolicitudEnEspera(solicitudId: Long) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                cargando = true,
+                mensajeError = null,
+                mensajeExito = null
+            )
+
+            val resultado = solicitudRepository.cancelar(solicitudId)
+            if (resultado.isSuccess) {
+                val restantes = _uiState.value.solicitudesPendientes.filter { it.id != solicitudId }
+                _uiState.value = _uiState.value.copy(
+                    cargando = false,
+                    solicitudesPendientes = restantes,
+                    mensajeExito = "Solicitud #$solicitudId cancelada por administración."
+                )
+            } else {
+                val error = resultado.exceptionOrNull()?.message
+                    ?: "No se pudo cancelar la solicitud."
                 _uiState.value = _uiState.value.copy(
                     cargando = false,
                     mensajeError = error
@@ -222,6 +281,65 @@ class AdminViewModel(
         )
     }
 
+    fun aceptarConductor(
+        usuarioId: Long,
+        numeroLicencia: String,
+        vehiculoId: Long
+    ) {
+        if (usuarioId <= 0L || numeroLicencia.isBlank() || vehiculoId <= 0L) {
+            _uiState.value = _uiState.value.copy(
+                mensajeError = "Ingresa el número de licencia y asigna un vehículo activo."
+            )
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                cargando = true,
+                mensajeError = null,
+                mensajeExito = null
+            )
+
+            val resultado = conductorRepository.crear(
+                usuarioId = usuarioId,
+                solicitud = ConductorRequest(
+                    numeroLicencia = numeroLicencia.trim(),
+                    vehiculoId = vehiculoId
+                )
+            )
+            val aprobado = resultado.getOrNull()
+
+            if (aprobado != null) {
+                val candidatosRestantes = _uiState.value.nuevosConductores.filter {
+                    it.id != usuarioId
+                }
+                _uiState.value = _uiState.value.copy(
+                    cargando = false,
+                    nuevosConductores = candidatosRestantes,
+                    conductoresDisponibles = _uiState.value.conductoresDisponibles + aprobado,
+                    mensajeExito = "Conductor aprobado y habilitado."
+                )
+            } else {
+                val error = resultado.exceptionOrNull()?.message
+                    ?: "No se pudo aprobar al conductor."
+                _uiState.value = _uiState.value.copy(
+                    cargando = false,
+                    mensajeError = error
+                )
+            }
+        }
+    }
+
+    fun rechazarConductor(usuarioId: Long) {
+        guardarIdRechazado(usuarioId)
+        val candidatosRestantes = _uiState.value.nuevosConductores.filter { it.id != usuarioId }
+        _uiState.value = _uiState.value.copy(
+            nuevosConductores = candidatosRestantes,
+            mensajeExito = "Solicitud de conductor rechazada.",
+            mensajeError = null
+        )
+    }
+
     fun crearMarca(nombre: String) {
         if (nombre.isBlank()) {
             _uiState.value = _uiState.value.copy(
@@ -292,7 +410,8 @@ class AdminViewModel(
     }
 
     fun crearVehiculo(patente: String, anioTexto: String, modeloId: Long) {
-        if (patente.isBlank() || modeloId <= 0L) {
+        val patenteLimpia = patente.trim().uppercase()
+        if (patenteLimpia.isBlank() || modeloId <= 0L) {
             _uiState.value = _uiState.value.copy(
                 mensajeError = "Ingresa la patente y selecciona un modelo."
             )
@@ -322,7 +441,7 @@ class AdminViewModel(
             val resultado = vehiculoRepository.crear(
                 Vehiculo(
                     id = 0L,
-                    patente = patente.trim().uppercase(),
+                    patente = patenteLimpia,
                     anio = anio,
                     modeloId = modeloId
                 )
@@ -346,18 +465,9 @@ class AdminViewModel(
         }
     }
 
-    fun habilitarConductor(
-        usuarioIdTexto: String,
-        numeroLicencia: String,
-        vehiculoId: Long
-    ) {
-        val usuarioId = usuarioIdTexto.trim().toLongOrNull()
-        if (usuarioId == null || usuarioId <= 0L || numeroLicencia.isBlank() || vehiculoId <= 0L) {
-            _uiState.value = _uiState.value.copy(
-                mensajeError = "Ingresa un ID de usuario válido, licencia y vehículo."
-            )
-            return
-        }
+    fun cambiarEstadoBajaVehiculo(vehiculo: VehiculoResponse, darDeBaja: Boolean) {
+        val patenteBase = vehiculo.patente.removeSuffix(SUFIJO_BAJA).trim()
+        val nuevaPatente = if (darDeBaja) "$patenteBase$SUFIJO_BAJA" else patenteBase
 
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
@@ -366,29 +476,56 @@ class AdminViewModel(
                 mensajeExito = null
             )
 
-            val resultado = conductorRepository.crear(
-                usuarioId = usuarioId,
-                solicitud = ConductorRequest(
-                    numeroLicencia = numeroLicencia.trim(),
-                    vehiculoId = vehiculoId
+            val resultado = vehiculoRepository.actualizar(
+                id = vehiculo.id,
+                vehiculo = Vehiculo(
+                    id = vehiculo.id,
+                    patente = nuevaPatente,
+                    anio = vehiculo.anio,
+                    modeloId = vehiculo.modeloId
                 )
             )
-            val habilitado = resultado.getOrNull()
+            val actualizado = resultado.getOrNull()
 
-            if (habilitado != null) {
+            if (actualizado != null) {
+                val listaActualizada = _uiState.value.vehiculos.map { actual ->
+                    if (actual.id == actualizado.id) actualizado else actual
+                }
+                val mensaje = if (darDeBaja) {
+                    "Vehículo $patenteBase dado de baja."
+                } else {
+                    "Vehículo $patenteBase reactivado."
+                }
                 _uiState.value = _uiState.value.copy(
                     cargando = false,
-                    conductoresDisponibles = _uiState.value.conductoresDisponibles + habilitado,
-                    mensajeExito = "Conductor habilitado correctamente."
+                    vehiculos = listaActualizada,
+                    mensajeExito = mensaje
                 )
             } else {
                 val error = resultado.exceptionOrNull()?.message
-                    ?: "No se pudo habilitar al conductor."
+                    ?: "No se pudo actualizar el estado del vehículo."
                 _uiState.value = _uiState.value.copy(
                     cargando = false,
                     mensajeError = error
                 )
             }
         }
+    }
+
+    private fun obtenerIdsRechazados(): Set<Long> {
+        val guardados = adminPrefs?.getStringSet(CLAVE_RECHAZADOS, emptySet()) ?: emptySet()
+        return guardados.mapNotNull { it.toLongOrNull() }.toSet()
+    }
+
+    private fun guardarIdRechazado(usuarioId: Long) {
+        val actuales = adminPrefs?.getStringSet(CLAVE_RECHAZADOS, emptySet())?.toMutableSet()
+            ?: mutableSetOf()
+        actuales.add(usuarioId.toString())
+        adminPrefs?.edit()?.putStringSet(CLAVE_RECHAZADOS, actuales)?.apply()
+    }
+
+    companion object {
+        const val SUFIJO_BAJA = " [BAJA]"
+        private const val CLAVE_RECHAZADOS = "conductores_rechazados"
     }
 }

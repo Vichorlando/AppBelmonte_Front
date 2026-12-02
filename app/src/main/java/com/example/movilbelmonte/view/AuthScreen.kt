@@ -181,7 +181,7 @@ fun AuthScreen(
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text("Solicitante")
+                                    Text("Usuario")
                                 }
                             } else {
                                 OutlinedButton(
@@ -189,7 +189,7 @@ fun AuthScreen(
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text("Solicitante")
+                                    Text("Usuario")
                                 }
                             }
 

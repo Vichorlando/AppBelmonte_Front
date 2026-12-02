@@ -71,4 +71,38 @@ class UsuarioRepository(
             usuarioDao.obtenerPorId(id)
         }
     }
+
+    suspend fun listarConductoresRegistrados(): List<Usuario> {
+        var fallosSeguidos = 0
+        var idActual = 1L
+
+        while (idActual <= 100L && fallosSeguidos < 5) {
+            try {
+                val remoto = usuarioApi.obtener(idActual)
+                usuarioDao.insertar(
+                    Usuario(
+                        id = remoto.id,
+                        nombre = remoto.nombre,
+                        correo = remoto.correo,
+                        telefono = remoto.telefono,
+                        activo = remoto.activo,
+                        rolId = remoto.rolId
+                    )
+                )
+                fallosSeguidos = 0
+            } catch (e: Exception) {
+                fallosSeguidos++
+            }
+            idActual++
+        }
+
+        val encontrados = mutableListOf<Usuario>()
+        for (id in 1L until idActual) {
+            val local = usuarioDao.obtenerPorId(id)
+            if (local != null && local.rolId == 3L && local.activo) {
+                encontrados.add(local)
+            }
+        }
+        return encontrados
+    }
 }
